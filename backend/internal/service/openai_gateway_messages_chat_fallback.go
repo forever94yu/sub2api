@@ -63,9 +63,8 @@ func (s *OpenAIGatewayService) forwardAnthropicViaRawChatCompletions(
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
 	chatReq.Model = upstreamModel
 	chatReq.ReasoningEffort = openAICompatAnthropicReasoningEffort(&anthropicReq, upstreamModel, chatReq.ReasoningEffort)
-	if isOpenAIGPT6SolLunaModel(upstreamModel) && strings.EqualFold(strings.TrimSpace(chatReq.ReasoningEffort), "none") {
-		// The client alias may identify an older reasoning model that caused the
-		// converter to strip sampling before the final Sol/Luna model was resolved.
+	if isOpenAIGPT63Model(upstreamModel) || (isOpenAIGPT6SolLunaModel(upstreamModel) && strings.EqualFold(strings.TrimSpace(chatReq.ReasoningEffort), "none")) {
+		// The converter may have stripped sampling for the unresolved client model.
 		chatReq.Temperature, chatReq.TopP = anthropicReq.Temperature, anthropicReq.TopP
 	}
 	chatReq.Stream = clientStream
@@ -75,6 +74,9 @@ func (s *OpenAIGatewayService) forwardAnthropicViaRawChatCompletions(
 
 	convertedEffort := chatReq.ReasoningEffort
 	reasoningEffort := &convertedEffort
+	if isOpenAIGPT63Model(upstreamModel) && convertedEffort == "" {
+		reasoningEffort = nil
+	}
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
 
 	chatBody, err := json.Marshal(chatReq)

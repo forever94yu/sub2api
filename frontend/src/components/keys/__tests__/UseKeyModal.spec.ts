@@ -622,7 +622,8 @@ describe('UseKeyModal', () => {
   it.each([
     ['gpt-6.1-sol', 'GPT-6.1 Sol'],
     ['gpt-6.2-astra', 'GPT-6.2 Astra'],
-    ['gpt-6.2-sol', 'GPT-6.2 Sol']
+    ['gpt-6.2-sol', 'GPT-6.2 Sol'],
+    ['gpt-6.3-astra', 'GPT-6.3 Astra']
   ])('exports %s with only supported reasoning variants', async (id, name) => {
     const wrapper = mount(UseKeyModal, {
       props: {

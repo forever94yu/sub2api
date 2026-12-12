@@ -884,6 +884,13 @@ type OpenAIFastBlockedError struct {
 
 func (e *OpenAIFastBlockedError) Error() string { return e.Message }
 
+func unsupportedOpenAIServiceTierError(model, tier string) *OpenAIFastBlockedError {
+	if isOpenAIGPT63Model(model) && tier == OpenAIFastTierUltrafast {
+		return &OpenAIFastBlockedError{Message: "gpt-6.3-astra does not support service_tier=ultrafast; use fast or omit service_tier"}
+	}
+	return nil
+}
+
 // evaluateOpenAIFastPolicy returns the action and error message that should be
 // applied for a request with the given account/model/service_tier. When the
 // policy service is unavailable or no rule matches, it returns
@@ -1061,6 +1068,9 @@ func (s *OpenAIGatewayService) applyOpenAIFastPolicyToBody(ctx context.Context, 
 		return updated, nil
 	default:
 		// pass：把别名（如 "fast"）写回为规范值（"priority"）。
+		if blocked := unsupportedOpenAIServiceTierError(model, normTier); blocked != nil {
+			return body, blocked
+		}
 		if normTier == rawTier {
 			return body, nil
 		}
@@ -1171,6 +1181,9 @@ func (s *OpenAIGatewayService) applyOpenAIFastPolicyToWSResponseCreate(
 		}
 		return updated, nil, nil
 	default:
+		if blocked := unsupportedOpenAIServiceTierError(model, normTier); blocked != nil {
+			return frame, blocked, nil
+		}
 		if normTier == rawTier {
 			return frame, nil, nil
 		}
@@ -1479,7 +1492,7 @@ func normalizeOpenAIReasoningEffort(raw string) string {
 }
 
 func normalizeOpenAIReasoningEffortForModel(raw, model string) string {
-	if isOpenAIGPT61Or62Model(model) {
+	if hasOpenAILowReasoningMinimum(model) {
 		switch strings.ToLower(strings.TrimSpace(raw)) {
 		case "none", "minimal":
 			return "low"

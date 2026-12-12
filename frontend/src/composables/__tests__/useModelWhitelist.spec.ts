@@ -7,6 +7,14 @@ vi.mock('@/api/admin/accounts', () => ({
 import { allModels, buildModelMappingObject, getModelsByPlatform, getPresetMappingsByPlatform, splitModelMappingObject } from '../useModelWhitelist'
 
 describe('useModelWhitelist', () => {
+  it('offers only the official GPT-6.3 Astra identity', () => {
+    const models = getModelsByPlatform('openai')
+    expect(models).toContain('gpt-6.3-astra')
+    expect(models).not.toContain('gpt-6.3')
+    expect(models).not.toContain('gpt-6.3-sol')
+    expect(models).not.toContain('gpt-6.3-astra-2026-12-12')
+  })
+
   it('makes Haiku 5.5 selectable without changing existing Haiku models', () => {
     expect(getModelsByPlatform('claude')).toContain('claude-haiku-5-5')
     expect(getModelsByPlatform('anthropic')).toContain('claude-haiku-5-5')

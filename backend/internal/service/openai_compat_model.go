@@ -108,11 +108,15 @@ func openAIReasoningEffortToClaudeOutputEffort(effort string) string {
 // original value on Responses and Chat Completions. Astra also accepts the
 // client's Ultra orchestration setting as the native max effort.
 func openAICompatAnthropicReasoningEffort(req *apicompat.AnthropicRequest, upstreamModel, convertedEffort string) string {
+	if isOpenAIGPT63Model(upstreamModel) && req != nil && req.Thinking == nil && (req.OutputConfig == nil || strings.TrimSpace(req.OutputConfig.Effort) == "") {
+		// A bridge default must not turn an omitted GPT-6.3 effort into a fixed effort.
+		return ""
+	}
 	if req == nil || req.OutputConfig == nil {
 		return convertedEffort
 	}
 	effort := strings.TrimSpace(req.OutputConfig.Effort)
-	if isOpenAIGPT6SolLunaModel(upstreamModel) || isOpenAIGPT61Or62Model(upstreamModel) {
+	if isOpenAIGPT6SolLunaModel(upstreamModel) || hasOpenAILowReasoningMinimum(upstreamModel) {
 		if normalized := normalizeOpenAIReasoningEffortForModel(effort, upstreamModel); normalized != "" {
 			return normalized
 		}

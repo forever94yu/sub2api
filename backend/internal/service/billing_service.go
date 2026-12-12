@@ -337,6 +337,20 @@ func (s *BillingService) initFallbackPricing() {
 			LongContextOutputMultiplier:        card.LongContextOutputCostMultiplier,
 		}
 	}
+	s.fallbackPrices[openAIGPT63AstraModelID] = &ModelPricing{
+		InputPricePerToken:                 openAIGPT63FallbackPricing.InputCostPerToken,
+		InputPricePerTokenPriority:         openAIGPT63FallbackPricing.InputCostPerTokenPriority,
+		OutputPricePerToken:                openAIGPT63FallbackPricing.OutputCostPerToken,
+		OutputPricePerTokenPriority:        openAIGPT63FallbackPricing.OutputCostPerTokenPriority,
+		CacheReadPricePerToken:             openAIGPT63FallbackPricing.CacheReadInputTokenCost,
+		CacheReadPricePerTokenPriority:     openAIGPT63FallbackPricing.CacheReadInputTokenCostPriority,
+		CacheCreationPricePerToken:         openAIGPT63FallbackPricing.CacheCreationInputTokenCost,
+		CacheCreationPricePerTokenPriority: openAIGPT63FallbackPricing.CacheCreationInputTokenCostPriority,
+		CacheCreation12hPricePerToken:      openAIGPT63FallbackPricing.CacheCreationInputTokenCost12h,
+		LongContextInputThreshold:          openAIGPT63FallbackPricing.LongContextInputTokenThreshold,
+		LongContextInputMultiplier:         openAIGPT63FallbackPricing.LongContextInputCostMultiplier,
+		LongContextOutputMultiplier:        openAIGPT63FallbackPricing.LongContextOutputCostMultiplier,
+	}
 	for _, model := range []string{"gpt-image-2.6-sunburst", "gpt-image-2.6-flare"} {
 		s.fallbackPrices[model] = &ModelPricing{
 			InputPricePerToken:       openAIImage26FallbackPricing.InputCostPerToken,
@@ -627,7 +641,7 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	// OpenAI（GPT-5 / Codex 族）：仅匹配已知型号，避免未知 OpenAI 型号误计价。
 	if normalized := normalizeKnownOpenAICodexModel(modelLower); normalized != "" {
 		switch normalized {
-		case "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol":
+		case "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", openAIGPT63AstraModelID:
 			return s.fallbackPrices[normalized]
 		case "gpt-5.6-sol":
 			return s.fallbackPrices["gpt-5.6-sol"]
@@ -957,6 +971,7 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 	applyLongCtx = applyLongCtx || pricing.LongContextPricingRequired
 
 	serviceTier, tierMultiplier := openAIGPT62TierPricing(input.Model, input.ServiceTier, input.PricingAt)
+	serviceTier = openAIGPT63BillingTier(input.Model, serviceTier)
 	breakdown := s.computeTokenBreakdown(pricing, input.Tokens, input.RateMultiplier, serviceTier, applyLongCtx)
 	applyCostBreakdownMultiplier(breakdown, tierMultiplier)
 	applyCostBreakdownMultiplier(breakdown, resolvedChannelTimeMultiplier(resolved, input.PricingAt))
@@ -1223,6 +1238,7 @@ func (s *BillingService) calculateCostInternalWithPolicyAt(
 
 	serviceTier, multiplier := claudeTokenPricingModifiers(model, serviceTier, "")
 	serviceTier, tierMultiplier := openAIGPT62TierPricing(model, serviceTier, pricingAt)
+	serviceTier = openAIGPT63BillingTier(model, serviceTier)
 	cost := s.computeTokenBreakdown(pricing, tokens, rateMultiplier, serviceTier, longContextBillingEnabled || pricing.LongContextPricingRequired)
 	applyCostBreakdownMultiplier(cost, multiplier)
 	applyCostBreakdownMultiplier(cost, tierMultiplier)
@@ -1262,7 +1278,7 @@ func (s *BillingService) applyModelSpecificPricingPolicy(model string, pricing *
 	if pricing == nil {
 		return nil
 	}
-	if isOpenAIGPT62Model(model) && !pricing.CacheCreationPriceExplicit && pricing.CacheCreation12hPricePerToken <= 0 {
+	if (isOpenAIGPT62Model(model) || isOpenAIGPT63Model(model)) && !pricing.CacheCreationPriceExplicit && pricing.CacheCreation12hPricePerToken <= 0 {
 		cloned := *pricing
 		cloned.CacheCreation12hPricePerToken = cloned.InputPricePerToken * 2.5
 		pricing = &cloned

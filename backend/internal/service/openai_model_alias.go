@@ -7,6 +7,7 @@ const (
 	openAIGPT61SolModelID   = "gpt-6.1-sol"
 	openAIGPT62AstraModelID = "gpt-6.2-astra"
 	openAIGPT62SolModelID   = "gpt-6.2-sol"
+	openAIGPT63AstraModelID = "gpt-6.3-astra"
 )
 
 // GPT-6 identities are exact: provider namespaces and case are harmless, but
@@ -14,7 +15,7 @@ const (
 func normalizeKnownOpenAIGPT6Model(model string) string {
 	modelID := strings.ToLower(strings.TrimSpace(lastOpenAIModelSegment(model)))
 	switch modelID {
-	case openAIGPT6AstraModelID, openAIGPT61SolModelID, openAIGPT62AstraModelID, openAIGPT62SolModelID, "gpt-6-sol", "gpt-6-luna":
+	case openAIGPT6AstraModelID, openAIGPT61SolModelID, openAIGPT62AstraModelID, openAIGPT62SolModelID, openAIGPT63AstraModelID, "gpt-6-sol", "gpt-6-luna":
 		return modelID
 	default:
 		return ""
@@ -41,6 +42,14 @@ func isOpenAIGPT62Model(model string) bool {
 
 func isOpenAIGPT61Or62Model(model string) bool {
 	return isOpenAIGPT61SolModel(model) || isOpenAIGPT62Model(model)
+}
+
+func isOpenAIGPT63Model(model string) bool {
+	return normalizeKnownOpenAIGPT6Model(model) == openAIGPT63AstraModelID
+}
+
+func hasOpenAILowReasoningMinimum(model string) bool {
+	return isOpenAIGPT61Or62Model(model) || isOpenAIGPT63Model(model)
 }
 
 func lastOpenAIModelSegment(model string) string {
@@ -158,7 +167,7 @@ func isUnsupportedOpenAIGPT6Model(model string) bool {
 	if normalizeKnownOpenAIGPT6Model(model) != "" {
 		return false
 	}
-	for _, modelID := range []string{openAIGPT6AstraModelID, openAIGPT61SolModelID, openAIGPT62AstraModelID, openAIGPT62SolModelID, "gpt-6-sol", "gpt-6-luna"} {
+	for _, modelID := range []string{openAIGPT6AstraModelID, openAIGPT61SolModelID, openAIGPT62AstraModelID, openAIGPT62SolModelID, openAIGPT63AstraModelID, "gpt-6-sol", "gpt-6-luna"} {
 		if isUnsupportedOpenAIGPT6NamedModel(model, modelID) {
 			return true
 		}

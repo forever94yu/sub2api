@@ -31,6 +31,14 @@ func TestDefaultModelsIncludeExactGPT62AndImage26(t *testing.T) {
 	require.NotContains(t, ids, "gpt-image-2.6")
 }
 
+func TestDefaultModelsIncludeExactGPT63Astra(t *testing.T) {
+	ids := DefaultModelIDs()
+	require.Contains(t, ids, "gpt-6.3-astra")
+	for _, id := range []string{"gpt-6.3", "gpt-6.3-sol", "gpt-6.3-astra-2026-12-12"} {
+		require.NotContains(t, ids, id)
+	}
+}
+
 func TestDefaultModelsIncludeOfficialGPTImage25Variants(t *testing.T) {
 	ids := DefaultModelIDs()
 	for _, id := range []string{

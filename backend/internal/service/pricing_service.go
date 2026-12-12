@@ -1047,6 +1047,9 @@ func (s *PricingService) extractBaseName(model string) string {
 // 5. gpt-5.4* -> 业务静态兜底价
 // 6. 最终回退到 DefaultTestModel (gpt-5.1-codex)
 func (s *PricingService) matchOpenAIModel(model string) *LiteLLMModelPricing {
+	if isOpenAIGPT63Model(model) {
+		return openAIGPT63FallbackPricing
+	}
 	if pricing := openAIGPT62FallbackPricing[model]; pricing != nil {
 		return pricing
 	}

@@ -15,6 +15,7 @@ var codexModelMap = map[string]string{
 	"gpt-6.1-sol":          "gpt-6.1-sol",
 	"gpt-6.2-astra":        "gpt-6.2-astra",
 	"gpt-6.2-sol":          "gpt-6.2-sol",
+	"gpt-6.3-astra":        "gpt-6.3-astra",
 	"gpt-6-sol":            "gpt-6-sol",
 	"gpt-6-luna":           "gpt-6-luna",
 	"gpt-5.6-sol":          "gpt-5.6-sol",
@@ -288,8 +289,9 @@ func applyCodexOAuthTransformWithOptions(reqBody map[string]any, opts codexOAuth
 			result.Modified = true
 		}
 		input = filterCodexInputWithOptions(input, codexInputFilterOptions{
-			PreserveReferences: needsToolContinuation,
-			PreserveCallIDs:    opts.PreserveToolCallIDs,
+			PreserveReferences:  needsToolContinuation,
+			PreserveCallIDs:     opts.PreserveToolCallIDs,
+			PreserveNativeItems: isOpenAIGPT63Model(normalizedModel),
 		})
 		reqBody["input"] = input
 		result.Modified = true
@@ -1366,8 +1368,9 @@ func isInstructionsEmpty(reqBody map[string]any) bool {
 }
 
 type codexInputFilterOptions struct {
-	PreserveReferences bool
-	PreserveCallIDs    bool
+	PreserveReferences  bool
+	PreserveCallIDs     bool
+	PreserveNativeItems bool
 }
 
 // filterCodexInput 按需过滤 item_reference 与 id。
@@ -1387,6 +1390,14 @@ func filterCodexInputWithOptions(input []any, opts codexInputFilterOptions) []an
 			continue
 		}
 		typ, _ := m["type"].(string)
+		if opts.PreserveNativeItems {
+			switch typ {
+			case "reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output", "configuration_update", "video_read_call", "video_read_call_output":
+				// Native tool identities and timing state must survive stateless replay intact.
+				filtered = append(filtered, m)
+				continue
+			}
+		}
 
 		// chatgpt.com codex (OAuth path) runs with store=false (forced by
 		// applyCodexOAuthTransform). Replaying a reasoning item with its rs_*

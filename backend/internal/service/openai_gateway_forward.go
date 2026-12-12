@@ -486,6 +486,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			markPatchDelete("max_completion_tokens")
 		}
 		for _, unsupportedField := range []string{"prompt_cache_retention", "safety_identifier", "prompt_cache_options"} {
+			if unsupportedField == "prompt_cache_options" && account.Platform == PlatformOpenAI && isOpenAIGPT63Model(upstreamModel) {
+				continue
+			}
 			if gjson.GetBytes(body, unsupportedField).Exists() {
 				markPatchDelete(unsupportedField)
 			}
@@ -523,6 +526,10 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 					markPatchSet("service_tier", OpenAIFastTierPriority)
 				}
 			default:
+				if blocked := unsupportedOpenAIServiceTierError(upstreamModel, normTier); blocked != nil {
+					writeOpenAIFastPolicyBlockedResponse(c, blocked)
+					return nil, blocked
+				}
 				if normTier != rawTier {
 					markPatchSet("service_tier", normTier)
 				}

@@ -179,9 +179,8 @@ func (s *OpenAIGatewayService) ForwardAsChatCompletions(
 			return nil, fmt.Errorf("convert chat completions to responses: %w", err)
 		}
 		responsesReq.Model = upstreamModel
-		if isOpenAIGPT6SolLunaModel(upstreamModel) && strings.EqualFold(strings.TrimSpace(chatReq.ReasoningEffort), "none") {
-			// Conversion may have stripped sampling for the client's old model alias.
-			// The resolved Sol/Luna model supports these fields with reasoning none.
+		if isOpenAIGPT63Model(upstreamModel) || (isOpenAIGPT6SolLunaModel(upstreamModel) && strings.EqualFold(strings.TrimSpace(chatReq.ReasoningEffort), "none")) {
+			// Restore sampling stripped for an older client model before final-model normalization.
 			responsesReq.Temperature, responsesReq.TopP = chatReq.Temperature, chatReq.TopP
 		}
 		apicompat.NormalizeResponsesSamplingForModel(responsesReq, upstreamModel)

@@ -65,7 +65,7 @@ func resolveAccountStatsCost(
 
 // tryModelFilePricing 使用模型定价文件（LiteLLM/fallback）中的价格计算费用。
 func tryModelFilePricing(billingService *BillingService, model string, tokens UsageTokens, serviceTier string, pricingAt ...time.Time) *float64 {
-	if isOpenAIGPT62Model(model) || isOpenAIImage26Model(model) {
+	if isOpenAIGPT62Model(model) || isOpenAIGPT63Model(model) || isOpenAIImage26Model(model) {
 		var at time.Time
 		if len(pricingAt) > 0 {
 			at = pricingAt[0]

@@ -205,3 +205,51 @@ Sources: [Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra),
 [prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching),
 [Ultrafast](https://developers.openai.com/api/docs/guides/ultrafast-mode), and
 [image generation](https://developers.openai.com/api/docs/guides/image-generation).
+
+## GPT-6.3 Astra
+
+Verified against OpenAI documentation on 2026-12-12. Only `gpt-6.3-astra` is
+added; the 215 existing price entries remain unchanged.
+
+Prices are USD per million tokens:
+
+| Model | Input | Cached input | 30-minute write | 12-hour write | Output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `gpt-6.3-astra` | 8 | 0.40 | 10 | 20 | 40 |
+
+Fast (`priority` or `fast`) uses 2x rates. Above 272,000 total input tokens,
+including cache reads and writes, the whole request uses 2x input/cache and
+1.5x output rates, subject to the existing account and group long-context
+settings. The upstream response tier takes precedence over the forwarded
+request tier. Ultrafast is unsupported; requests retaining it after the
+configured tier policy are rejected. No Flex rate is published. An unexpected
+Flex or Ultrafast usage tier is billed at Standard, without inheriting older
+models' discounts or surcharges. Explicit cache-write prices override both TTLs.
+Native Responses preserves `prompt_cache_options`, including explicit caching
+and the requested `30m` or `12h` lifetime.
+
+The context window is 1,050,000 tokens, with 922,000 maximum input and 128,000
+maximum output tokens. Supported reasoning efforts are `low`, `medium`, `high`,
+`xhigh`, and `max`. Native requests preserve omitted effort for persistent
+reasoning. Messages also preserves omission when neither thinking nor effort
+is supplied. Reasoning tokens are already included in output usage. Terminal
+incomplete responses use the same cache-read and dual-TTL cache-write accounting.
+
+Native Responses requests retain timing state and paired clock/video-read
+call IDs during input replay. HTTP continuations use full input replay;
+`previous_response_id` remains a WebSocket v2 capability. Background job
+retrieval and managed WebSocket steering are not added by this model update.
+
+Audio input uses the same input/cache rates. OpenAI documents 600 context
+tokens per minute and 1,200 billable tokens per minute, including the audio
+multiplier, but does not publish a separate context-usage field or establish
+how the multiplier appears in `usage.input_tokens`. Billing and the context
+threshold therefore use reported upstream token counts; the gateway does not
+estimate audio duration or apply an additional audio multiplier. `video_read`
+has no separate tool-call fee; processed frames and audio contribute tokens.
+
+Sources: [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra),
+[pricing](https://developers.openai.com/api/docs/pricing),
+[prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching),
+[reasoning](https://developers.openai.com/api/docs/guides/reasoning), and
+[video understanding](https://developers.openai.com/api/docs/guides/video-understanding).

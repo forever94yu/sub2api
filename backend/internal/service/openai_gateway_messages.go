@@ -19,6 +19,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 )
 
@@ -129,10 +130,10 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	responsesReq.Model = upstreamModel
 	if responsesReq.Reasoning != nil {
 		responsesReq.Reasoning.Effort = openAICompatAnthropicReasoningEffort(&anthropicReq, upstreamModel, responsesReq.Reasoning.Effort)
-		if isOpenAIGPT6SolLunaModel(upstreamModel) && strings.EqualFold(strings.TrimSpace(responsesReq.Reasoning.Effort), "none") {
-			// Preserve sampling when an older client model alias resolves to Sol/Luna.
-			responsesReq.Temperature, responsesReq.TopP = anthropicReq.Temperature, anthropicReq.TopP
-		}
+	}
+	if isOpenAIGPT63Model(upstreamModel) || (isOpenAIGPT6SolLunaModel(upstreamModel) && responsesReq.Reasoning != nil && strings.EqualFold(strings.TrimSpace(responsesReq.Reasoning.Effort), "none")) {
+		// GPT-6.3 must preserve supplied sampling even when reasoning effort is omitted.
+		responsesReq.Temperature, responsesReq.TopP = anthropicReq.Temperature, anthropicReq.TopP
 	}
 	apicompat.NormalizeResponsesSamplingForModel(responsesReq, upstreamModel)
 	if previousResponseID != "" {
@@ -178,6 +179,14 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	responsesBody, err := json.Marshal(responsesReq)
 	if err != nil {
 		return nil, fmt.Errorf("marshal responses request: %w", err)
+	}
+	if isOpenAIGPT63Model(upstreamModel) && responsesReq.Reasoning != nil && responsesReq.Reasoning.Effort == "" {
+		// The shared schema always marshals effort. Keep summary settings while
+		// preserving omitted effort for the resolved GPT-6.3 model.
+		responsesBody, err = sjson.DeleteBytes(responsesBody, "reasoning.effort")
+		if err != nil {
+			return nil, fmt.Errorf("preserve omitted reasoning effort: %w", err)
+		}
 	}
 
 	if account.Type == AccountTypeOAuth && account.Platform != PlatformGrok {
