@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 
 	"github.com/gin-gonic/gin"
@@ -22,7 +23,7 @@ import (
 // 清理 body 中 Anthropic API 专有字段、修复 thinking/tool_use ID、过滤 beta token，
 // 同时过滤 HTTP header 中的 anthropic-beta（防止 Passthrough 路径透传不支持的 token）。
 func (s *GatewayService) ApplyBedrockCCCompat(c *gin.Context, body []byte, model string, account *Account, groupID *int64) []byte {
-	if mappedModel, ok := ResolveBedrockModelID(account, model); ok && isBedrockMantleModelID(mappedModel) {
+	if mappedModel, ok := ResolveBedrockModelID(account, model); ok && (isBedrockMantleModelID(mappedModel) || claude.IsClaude56(mappedModel)) {
 		return body
 	}
 	if !s.isBedrockCCCompatEnabled(c.Request.Context(), account, groupID) {
@@ -143,6 +144,10 @@ func (s *GatewayService) forwardBedrock(
 	if isBedrockMantleModelID(mappedModel) {
 		return s.handleBedrockMantleResponse(ctx, resp, c, account, reqModel, mappedModel, reqStream, startTime)
 	}
+	if claude.IsClaude56(mappedModel) && reqStream {
+		adaptBedrockResponseForAnthropicCompat(resp)
+		return s.handleBedrockMantleResponse(ctx, resp, c, account, reqModel, mappedModel, reqStream, startTime)
+	}
 
 	// 响应处理
 	var usage *ClaudeUsage
@@ -167,14 +172,16 @@ func (s *GatewayService) forwardBedrock(
 	}
 
 	return &ForwardResult{
-		RequestID:        resp.Header.Get("x-amzn-requestid"),
-		Usage:            *usage,
-		Model:            reqModel,
-		UpstreamModel:    mappedModel,
-		Stream:           reqStream,
-		Duration:         time.Since(startTime),
-		FirstTokenMs:     firstTokenMs,
-		ClientDisconnect: clientDisconnect,
+		RequestID:                     resp.Header.Get("x-amzn-requestid"),
+		UpstreamResponseModel:         observedUpstreamResponseModel(c),
+		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+		Usage:                         *usage,
+		Model:                         reqModel,
+		UpstreamModel:                 mappedModel,
+		Stream:                        reqStream,
+		Duration:                      time.Since(startTime),
+		FirstTokenMs:                  firstTokenMs,
+		ClientDisconnect:              clientDisconnect,
 	}, nil
 }
 
@@ -420,6 +427,9 @@ func (s *GatewayService) handleBedrockNonStreamingResponse(
 	// 转换 Bedrock 特有的 amazon-bedrock-invocationMetrics 为标准 Anthropic usage 格式
 	// 并移除该字段避免透传给客户端
 	body = transformBedrockInvocationMetrics(body)
+	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
+		observer.ObserveAnthropic(body)
+	}
 
 	usage := parseClaudeUsageFromResponseBody(body)
 

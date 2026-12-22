@@ -65,6 +65,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	}
 
 	msg := ChatMessage{Role: "assistant"}
+	msg.ProviderSpecificFields = anthropicChatReplayFields(resp.Output)
 	msg.Refusal = refusalText
 	if len(toolCalls) > 0 {
 		msg.ToolCalls = toolCalls
@@ -331,6 +332,11 @@ func resToChatHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventTo
 	}
 
 	var chunks []ChatCompletionsChunk
+	if evt.Response != nil {
+		if replay := anthropicChatReplayFields(evt.Response.Output); replay != nil {
+			chunks = append(chunks, makeChatDeltaChunk(state, ChatDelta{ProviderSpecificFields: replay}))
+		}
+	}
 	chunks = append(chunks, makeChatFinishChunk(state, finishReason))
 
 	if state.IncludeUsage && state.Usage != nil {

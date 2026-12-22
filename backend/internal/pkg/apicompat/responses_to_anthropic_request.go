@@ -18,6 +18,14 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 	if err != nil {
 		return nil, err
 	}
+	if claude.IsClaude56(req.Model) {
+		if req.Temperature != nil || req.TopP != nil {
+			return nil, fmt.Errorf("%s does not support sampling parameters", req.Model)
+		}
+		if len(messages) > 0 && messages[len(messages)-1].Role == "assistant" {
+			return nil, fmt.Errorf("%s does not support assistant prefill; end the conversation with a user turn", req.Model)
+		}
+	}
 	if claude.IsHaiku55(req.Model) {
 		if req.Temperature != nil && *req.Temperature != 1 {
 			return nil, fmt.Errorf("%s only accepts temperature=1; omit sampling parameters", req.Model)
@@ -106,6 +114,28 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 		}
 		out.Thinking = &AnthropicThinking{Type: "adaptive"}
 		out.OutputConfig = &AnthropicOutputConfig{Effort: effort}
+		if claude.IsClaude56(req.Model) && req.Text != nil && len(req.Text.Format) > 0 {
+			var format struct {
+				Type   string          `json:"type"`
+				Schema json.RawMessage `json:"schema,omitempty"`
+			}
+			if err := json.Unmarshal(req.Text.Format, &format); err != nil {
+				return nil, fmt.Errorf("invalid text.format: %w", err)
+			}
+			switch format.Type {
+			case "text":
+			case "json_schema":
+				if len(format.Schema) == 0 || string(format.Schema) == "null" {
+					return nil, fmt.Errorf("text.format.schema is required")
+				}
+				out.OutputConfig.Format, err = json.Marshal(format)
+				if err != nil {
+					return nil, err
+				}
+			default:
+				return nil, fmt.Errorf("%s requires text.format.type=text or json_schema", req.Model)
+			}
+		}
 		return out, nil
 	}
 
@@ -697,6 +727,7 @@ func convertResponsesToAnthropicTools(tools []ResponsesTool) []AnthropicTool {
 		case "function":
 			out = append(out, AnthropicTool{
 				Name:        t.Name,
+				Strict:      t.Strict,
 				Description: t.Description,
 				InputSchema: normalizeAnthropicInputSchema(t.Parameters),
 			})

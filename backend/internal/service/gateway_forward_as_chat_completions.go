@@ -52,7 +52,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	// Resolve the final upstream model before model-specific conversion.
 	mappedModel := originalModel
 	if account.IsBedrock() {
-		if resolved, ok := ResolveBedrockModelID(account, originalModel); ok && isBedrockMantleModelID(resolved) {
+		if resolved, ok := ResolveBedrockModelID(account, originalModel); ok && (isBedrockMantleModelID(resolved) || claude.IsClaude56(resolved)) {
 			mappedModel = resolved
 		}
 	} else if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
@@ -200,6 +200,9 @@ func (s *GatewayService) ForwardAsChatCompletions(
 
 	// 13. Handle normal response
 	// Read Anthropic SSE → convert to Responses events → convert to CC format
+	if account.IsBedrock() && claude.IsClaude56(mappedModel) {
+		adaptBedrockResponseForAnthropicCompat(resp)
+	}
 	var result *ForwardResult
 	var handleErr error
 	if clientStream {
@@ -244,6 +247,12 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 
 	finalResp, usage, err := s.readAnthropicCompatBufferedResponse(resp, c)
 	if err != nil {
+		if claude.IsClaude56(mappedModel) && usage != (ClaudeUsage{}) {
+			writeGatewayCCError(c, http.StatusBadGateway, "upstream_error", "Upstream stream ended before a complete response")
+			return &ForwardResult{RequestID: requestID, Usage: usage, Model: originalModel, UpstreamModel: mappedModel,
+				UpstreamResponseModel: observedUpstreamResponseModel(c), UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+				ReasoningEffort: reasoningEffort, Duration: time.Since(startTime)}, err
+		}
 		return nil, err
 	}
 
@@ -263,7 +272,21 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 	}
 
 	// Chain: Anthropic → Responses → Chat Completions
+	if claude.HasAdaptiveThinkingDefault(mappedModel) {
+		finalResp.Model = mappedModel
+	}
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
+	if responsesResp.Error != nil && responsesResp.Error.Code == "schema_enforcement_failed" {
+		MarkResponseCommitted(c)
+		c.JSON(http.StatusBadGateway, gin.H{"error": responsesResp.Error, "usage": apicompat.ResponsesToChatCompletions(responsesResp, originalModel).Usage})
+		// Generation consumed tokens even though the schema could not be satisfied.
+		return &ForwardResult{
+			RequestID: requestID, Usage: usage, Model: originalModel, UpstreamModel: mappedModel,
+			UpstreamResponseModel:         observedUpstreamResponseModel(c),
+			UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+			ReasoningEffort:               reasoningEffort, Duration: time.Since(startTime),
+		}, nil
+	}
 	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, originalModel)
 
 	if s.responseHeaderFilter != nil {
@@ -321,6 +344,8 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 
 	// Use Anthropic→Responses state machine, then convert Responses→CC
 	anthState := apicompat.NewAnthropicEventToResponsesState()
+	anthState.PreserveThinkingSignatures = claude.HasAdaptiveThinkingDefault(mappedModel)
+	anthState.DeferToolCompletion = claude.IsClaude56(mappedModel)
 	anthState.Model = originalModel
 	ccState := apicompat.NewResponsesEventToChatState()
 	ccState.Model = originalModel
@@ -385,8 +410,28 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		}
 
 		// Chain: Anthropic event → Responses events → CC chunks
+		if claude.IsClaude56(mappedModel) && event.Delta != nil && event.Delta.Type == "thinking_delta" && event.Delta.Thinking == "" {
+			if _, err := fmt.Fprint(c.Writer, ": ping\n\n"); err != nil {
+				clientDisconnected = true
+				return true
+			}
+		}
 		responsesEvents := apicompat.AnthropicEventToResponsesEvents(event, anthState)
 		for _, resEvt := range responsesEvents {
+			if resEvt.Type == "response.failed" && resEvt.Response != nil && resEvt.Response.Error != nil && resEvt.Response.Error.Code == "schema_enforcement_failed" {
+				if includeUsage {
+					converted := apicompat.ResponsesToChatCompletions(resEvt.Response, originalModel)
+					if writeChunk(apicompat.ChatCompletionsChunk{ID: converted.ID, Object: "chat.completion.chunk", Model: originalModel, Choices: []apicompat.ChatChunkChoice{}, Usage: converted.Usage}) {
+						return true
+					}
+				}
+				payload, _ := json.Marshal(gin.H{"error": resEvt.Response.Error})
+				if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", payload); err != nil {
+					clientDisconnected = true
+					return true
+				}
+				continue
+			}
 			ccChunks := apicompat.ResponsesEventToChatChunks(&resEvt, ccState)
 			for _, chunk := range ccChunks {
 				if disconnected := writeChunk(chunk); disconnected {

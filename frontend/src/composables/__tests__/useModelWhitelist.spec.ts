@@ -7,6 +7,14 @@ vi.mock('@/api/admin/accounts', () => ({
 import { allModels, buildModelMappingObject, getModelsByPlatform, getPresetMappingsByPlatform, splitModelMappingObject } from '../useModelWhitelist'
 
 describe('useModelWhitelist', () => {
+  it.each(['claude-opus-5-6', 'claude-sonnet-5-6'])('offers %s with the official provider presets', (model) => {
+    for (const platform of ['claude', 'anthropic']) {
+      expect(getModelsByPlatform(platform)).toContain(model)
+      expect(getPresetMappingsByPlatform(platform).find(mapping => mapping.from === model)?.to).toBe(model)
+    }
+    expect(getPresetMappingsByPlatform('bedrock').find(mapping => mapping.from === model)?.to).toBe(`global.anthropic.${model}`)
+  })
+
   it('offers only the official GPT-6.3 Astra identity', () => {
     const models = getModelsByPlatform('openai')
     expect(models).toContain('gpt-6.3-astra')

@@ -121,6 +121,10 @@ func AnthropicToResponsesResponse(resp *AnthropicResponse) *ResponsesResponse {
 	if out.Status == "incomplete" {
 		out.IncompleteDetails = &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
 	}
+	if AnthropicStopReasonString(resp.StopReason) == "schema_enforcement_failed" {
+		out.Output = []ResponsesOutput{}
+		out.Error = anthropicSchemaEnforcementError()
+	}
 
 	// Usage
 	// Anthropic's input_tokens excludes cache_read/cache_creation, while OpenAI
@@ -148,6 +152,8 @@ func AnthropicToResponsesResponse(resp *AnthropicResponse) *ResponsesResponse {
 // anthropicStopReasonToResponsesStatus maps Anthropic stop_reason to Responses status.
 func anthropicStopReasonToResponsesStatus(stopReason string, blocks []AnthropicContentBlock) string {
 	switch stopReason {
+	case "schema_enforcement_failed":
+		return "failed"
 	case "max_tokens":
 		return "incomplete"
 	case "end_turn", "tool_use", "stop_sequence":
@@ -195,6 +201,8 @@ type AnthropicEventToResponsesState struct {
 	CurrentSummary             string                 // reasoning
 	CurrentThinking            AnthropicContentBlock
 	PreserveThinkingSignatures bool
+	DeferToolCompletion        bool
+	deferredToolEvents         []ResponsesStreamEvent
 
 	// Outputs accumulates every closed output item so that response.completed
 	// can carry the full output list. The OpenAI SDK's get_final_response()
@@ -227,22 +235,46 @@ func AnthropicEventToResponsesEvents(
 	evt *AnthropicStreamEvent,
 	state *AnthropicEventToResponsesState,
 ) []ResponsesStreamEvent {
+	var events []ResponsesStreamEvent
 	switch evt.Type {
 	case "message_start":
-		return anthToResHandleMessageStart(evt, state)
+		events = anthToResHandleMessageStart(evt, state)
 	case "content_block_start":
-		return anthToResHandleContentBlockStart(evt, state)
+		events = anthToResHandleContentBlockStart(evt, state)
 	case "content_block_delta":
-		return anthToResHandleContentBlockDelta(evt, state)
+		events = anthToResHandleContentBlockDelta(evt, state)
 	case "content_block_stop":
-		return anthToResHandleContentBlockStop(evt, state)
+		events = anthToResHandleContentBlockStop(evt, state)
 	case "message_delta":
-		return anthToResHandleMessageDelta(evt, state)
+		events = anthToResHandleMessageDelta(evt, state)
 	case "message_stop":
-		return anthToResHandleMessageStop(state)
-	default:
-		return nil
+		events = anthToResHandleMessageStop(state)
 	}
+	if !state.DeferToolCompletion {
+		return events
+	}
+	var ready []ResponsesStreamEvent
+	for _, event := range events {
+		if event.Type == "response.function_call_arguments.done" || (event.Type == "response.output_item.done" && event.Item != nil && event.Item.Type == "function_call") {
+			state.deferredToolEvents = append(state.deferredToolEvents, event)
+			continue
+		}
+		if event.Response != nil && state.CompletedSent {
+			// A closed tool block is not executable until schema validation succeeds.
+			if event.Type == "response.completed" {
+				for _, pending := range state.deferredToolEvents {
+					pending.SequenceNumber = state.SequenceNumber
+					state.SequenceNumber++
+					ready = append(ready, pending)
+				}
+			}
+			state.deferredToolEvents = nil
+			event.SequenceNumber = state.SequenceNumber
+			state.SequenceNumber++
+		}
+		ready = append(ready, event)
+	}
+	return ready
 }
 
 // FinalizeAnthropicResponsesStream emits synthetic termination events if the
@@ -252,15 +284,7 @@ func FinalizeAnthropicResponsesStream(state *AnthropicEventToResponsesState) []R
 		return nil
 	}
 
-	var events []ResponsesStreamEvent
-
-	// Close any open item
-	events = append(events, closeCurrentResponsesItem(state)...)
-
-	status, incompleteDetails := anthropicResponsesStreamTerminalState(state.StopReason)
-	events = append(events, makeResponsesCompletedEvent(state, status, incompleteDetails))
-	state.CompletedSent = true
-	return events
+	return AnthropicEventToResponsesEvents(&AnthropicStreamEvent{Type: "message_stop"}, state)
 }
 
 // ResponsesEventToSSE formats a ResponsesStreamEvent as an SSE data line.
@@ -278,6 +302,7 @@ func anthToResHandleMessageStart(evt *AnthropicStreamEvent, state *AnthropicEven
 	if evt.Message != nil {
 		state.ResponseID = evt.Message.ID
 		state.PreserveThinkingSignatures = state.PreserveThinkingSignatures || claude.HasAdaptiveThinkingDefault(evt.Message.Model)
+		state.DeferToolCompletion = state.DeferToolCompletion || claude.IsClaude56(evt.Message.Model)
 		if state.Model == "" {
 			state.Model = evt.Message.Model
 		}
@@ -546,7 +571,13 @@ func anthToResHandleMessageStop(state *AnthropicEventToResponsesState) []Respons
 	}
 
 	var events []ResponsesStreamEvent
-	events = append(events, closeCurrentResponsesItem(state)...)
+	if state.StopReason == "schema_enforcement_failed" {
+		// Do not finalize an unfinished strict tool call as executable output.
+		state.Outputs = nil
+		state.CurrentItemType = ""
+	} else {
+		events = append(events, closeCurrentResponsesItem(state)...)
+	}
 
 	status, incompleteDetails := anthropicResponsesStreamTerminalState(state.StopReason)
 	events = append(events, makeResponsesCompletedEvent(state, status, incompleteDetails))
@@ -557,10 +588,20 @@ func anthToResHandleMessageStop(state *AnthropicEventToResponsesState) []Respons
 // --- helper functions ---
 
 func anthropicResponsesStreamTerminalState(stopReason string) (string, *ResponsesIncompleteDetails) {
+	if stopReason == "schema_enforcement_failed" {
+		return "failed", nil
+	}
 	if stopReason == "max_tokens" {
 		return "incomplete", &ResponsesIncompleteDetails{Reason: "max_output_tokens"}
 	}
 	return "completed", nil
+}
+
+func anthropicSchemaEnforcementError() *ResponsesError {
+	return &ResponsesError{
+		Code:    "schema_enforcement_failed",
+		Message: "The upstream output did not match its schema. Discard the output and do not execute its tool calls.",
+	}
 }
 
 func closeCurrentResponsesItem(state *AnthropicEventToResponsesState) []ResponsesStreamEvent {
@@ -659,8 +700,12 @@ func makeResponsesCompletedEvent(
 	}
 
 	eventType := "response.completed"
+	var responseError *ResponsesError
 	if status == "incomplete" {
 		eventType = "response.incomplete"
+	} else if status == "failed" && state.StopReason == "schema_enforcement_failed" {
+		eventType = "response.failed"
+		responseError = anthropicSchemaEnforcementError()
 	}
 
 	// Carry the output items accumulated over the stream. The SDK's
@@ -682,6 +727,7 @@ func makeResponsesCompletedEvent(
 			Output:            outputs,
 			Usage:             usage,
 			IncompleteDetails: incompleteDetails,
+			Error:             responseError,
 		},
 	}
 }

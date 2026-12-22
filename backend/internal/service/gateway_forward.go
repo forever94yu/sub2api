@@ -96,7 +96,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 	if account != nil && (account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount || account.IsBedrock()) {
 		validationModel = account.GetMappedModel(validationModel)
 	}
-	if account != nil && account.Platform == PlatformAnthropic && ((!account.IsBedrock() && account.Type != AccountTypeServiceAccount) || claude.IsSonnet55(validationModel) || claude.IsHaiku55(validationModel)) {
+	if account != nil && account.Platform == PlatformAnthropic && ((!account.IsBedrock() && account.Type != AccountTypeServiceAccount) || claude.IsSonnet55(validationModel) || claude.IsHaiku55(validationModel) || claude.IsClaude56(validationModel)) {
 		if err := validateClaudeModelRequest(parsed.Body.Bytes(), validationModel); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"type": "error", "error": gin.H{"type": "invalid_request_error", "message": err.Error()}})
 			return nil, err
@@ -852,15 +852,21 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 }
 
 func attachAnthropicBillingMetadata(c *gin.Context, account *Account, result *ForwardResult, speed, inferenceGeo string) {
-	if result == nil || account == nil || account.Platform != PlatformAnthropic || account.IsBedrock() || account.Type == AccountTypeServiceAccount {
+	if result == nil || account == nil || account.Platform != PlatformAnthropic || account.IsBedrock() {
 		return
 	}
 	model := upstreamSentModel(result.Model, result.UpstreamModel)
+	if account.Type == AccountTypeServiceAccount && !claude.IsClaude56(model) {
+		return
+	}
 	if strings.EqualFold(strings.TrimSpace(speed), "fast") && modelSupportsAnthropicFastMode(model) {
 		tier := "fast"
 		result.ServiceTier = &tier
 	}
 	result.InferenceGeo = normalizeAnthropicInferenceGeo(inferenceGeo)
+	if account.Type == AccountTypeServiceAccount {
+		result.InferenceGeo = ""
+	}
 	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
 		result.UpstreamResponseServiceTier = observer.anthropicSpeed
 		result.UpstreamResponseInferenceGeo = observer.anthropicInferenceGeo
@@ -869,8 +875,8 @@ func attachAnthropicBillingMetadata(c *gin.Context, account *Account, result *Fo
 
 func modelSupportsAnthropicFastMode(model string) bool {
 	// Only documented Fast models are billable at the premium rate.
-	switch claude.NormalizeModelID(strings.ToLower(strings.TrimSpace(model))) {
-	case "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5":
+	switch canonicalClaudeModelForPricing(model) {
+	case "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6":
 		return true
 	default:
 		return false

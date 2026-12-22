@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -149,6 +150,14 @@ func ResolveBedrockModelID(account *Account, requestedModel string) (string, boo
 	if !ok {
 		return "", false
 	}
+	// 5.6 has global/us profiles only. Preserve an explicit profile instead of
+	// synthesizing unsupported eu/jp/au profiles from the account endpoint region.
+	if claude.IsClaude56(modelID) {
+		if shouldForceBedrockGlobal(account) {
+			modelID = AdjustBedrockModelRegionPrefix(modelID, "global")
+		}
+		return modelID, true
+	}
 	if shouldAdjustRegion {
 		targetRegion := bedrockRuntimeRegion(account)
 		if shouldForceBedrockGlobal(account) {
@@ -240,14 +249,12 @@ func PrepareBedrockRequestBodyWithTokens(body []byte, modelID string, betaTokens
 		return nil, fmt.Errorf("remove stream field: %w", err)
 	}
 
-	// 转换 output_format（Bedrock Invoke 不支持此字段，但可将 schema 内联到最后一条 user message）
-	// 参考 litellm: _convert_output_format_to_inline_schema()
-	body = convertOutputFormatToInlineSchema(body)
-
-	// 移除 output_config 字段（Bedrock Invoke 不支持）
-	body, err = sjson.DeleteBytes(body, "output_config")
-	if err != nil {
-		return nil, fmt.Errorf("remove output_config field: %w", err)
+	if !claude.IsClaude56(modelID) {
+		body = convertOutputFormatToInlineSchema(body)
+		body, err = sjson.DeleteBytes(body, "output_config")
+		if err != nil {
+			return nil, fmt.Errorf("remove output_config field: %w", err)
+		}
 	}
 
 	// 移除工具定义中的 custom 字段
@@ -259,7 +266,8 @@ func PrepareBedrockRequestBodyWithTokens(body []byte, modelID string, betaTokens
 	body = sanitizeBedrockCacheControl(body, modelID)
 
 	// CC 兼容模式：修复 CC 发送的 Bedrock 不兼容字段
-	if ccCompat {
+	// 5.6 accepts output_config and binds thinking signatures to unmodified history.
+	if ccCompat && !claude.IsClaude56(modelID) {
 		body = sanitizeBedrockThinking(body, modelID)
 		body = sanitizeBedrockToolUseIDs(body)
 	}

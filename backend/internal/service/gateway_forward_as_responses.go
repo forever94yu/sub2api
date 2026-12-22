@@ -54,7 +54,7 @@ func (s *GatewayService) ForwardAsResponses(
 	// Resolve the final upstream model before model-specific conversion.
 	mappedModel := originalModel
 	if account.IsBedrock() {
-		if resolved, ok := ResolveBedrockModelID(account, originalModel); ok && isBedrockMantleModelID(resolved) {
+		if resolved, ok := ResolveBedrockModelID(account, originalModel); ok && (isBedrockMantleModelID(resolved) || claude.IsClaude56(resolved)) {
 			mappedModel = resolved
 		}
 	} else if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
@@ -202,6 +202,9 @@ func (s *GatewayService) ForwardAsResponses(
 	}
 
 	// 13. Handle normal response (convert Anthropic → Responses)
+	if account.IsBedrock() && claude.IsClaude56(mappedModel) {
+		adaptBedrockResponseForAnthropicCompat(resp)
+	}
 	var result *ForwardResult
 	var handleErr error
 	if clientStream {
@@ -330,6 +333,12 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 
 	finalResp, usage, err := s.readAnthropicCompatBufferedResponse(resp, c)
 	if err != nil {
+		if claude.IsClaude56(mappedModel) && usage != (ClaudeUsage{}) {
+			writeResponsesError(c, http.StatusBadGateway, "upstream_error", "Upstream stream ended before a complete response")
+			return &ForwardResult{RequestID: requestID, Usage: usage, Model: originalModel, UpstreamModel: mappedModel,
+				UpstreamResponseModel: observedUpstreamResponseModel(c), UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
+				ReasoningEffort: reasoningEffort, Duration: time.Since(startTime)}, err
+		}
 		return nil, err
 	}
 
@@ -413,6 +422,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	state := apicompat.NewAnthropicEventToResponsesState()
 	state.Model = originalModel
 	state.PreserveThinkingSignatures = claude.HasAdaptiveThinkingDefault(mappedModel)
+	state.DeferToolCompletion = claude.IsClaude56(mappedModel)
 	clientToolRestorer := apicompat.NewResponsesClientToolStreamRestorer(clientToolMapping)
 	var usage ClaudeUsage
 	var firstTokenMs *int
@@ -459,6 +469,13 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		}
 
 		// Convert to Responses events
+		if claude.IsClaude56(mappedModel) && event.Delta != nil && event.Delta.Type == "thinking_delta" && event.Delta.Thinking == "" {
+			if _, err := fmt.Fprint(c.Writer, ": ping\n\n"); err != nil {
+				clientDisconnected = true
+				return true
+			}
+			c.Writer.Flush()
+		}
 		events := apicompat.AnthropicEventToResponsesEvents(event, state)
 		for _, evt := range events {
 			payload, err := json.Marshal(evt)

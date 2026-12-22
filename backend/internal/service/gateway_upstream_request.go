@@ -20,7 +20,7 @@ import (
 
 func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Context, account *Account, body []byte, token, tokenType, modelID string, reqStream bool, mimicClaudeCode bool) (*http.Request, []byte, error) {
 	body = stripDeferredToolCacheControl(body)
-	if account.IsBedrock() && isBedrockMantleModelID(modelID) {
+	if account.IsBedrock() && (isBedrockMantleModelID(modelID) || claude.IsClaude56(modelID)) {
 		return s.buildUpstreamRequestBedrockMantle(ctx, c, account, body, modelID, reqStream)
 	}
 	if account.Platform == PlatformAnthropic && account.Type == AccountTypeServiceAccount {
@@ -387,7 +387,7 @@ func (s *GatewayService) getBetaHeader(modelID string, clientBetaHeader string) 
 	if strings.Contains(strings.ToLower(modelID), "haiku") {
 		return claude.HaikuBetaHeader
 	}
-	if claude.IsSonnet55(modelID) {
+	if claude.IsSonnet55(modelID) || claude.IsClaude56(modelID) {
 		return stripBetaTokens(claude.DefaultBetaHeader, []string{claude.BetaFineGrainedToolStreaming})
 	}
 
@@ -412,7 +412,7 @@ func defaultAPIKeyBetaHeader(body []byte) string {
 		return claude.APIKeyHaikuBetaHeader
 	}
 	// The modern computer/browser toolsets reject this legacy beta on Sonnet 5.5.
-	if claude.IsSonnet55(modelID) {
+	if claude.IsSonnet55(modelID) || claude.IsClaude56(modelID) {
 		return stripBetaTokens(claude.APIKeyBetaHeader, []string{claude.BetaFineGrainedToolStreaming})
 	}
 	return claude.APIKeyBetaHeader

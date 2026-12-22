@@ -580,6 +580,11 @@ func validateClaudeModelRequest(body []byte, model string) error {
 	if claude.IsHaiku55(model) {
 		return validateHaiku55Request(body)
 	}
+	if claude.IsClaude56(model) {
+		if err := validateClaude56Request(body, model); err != nil {
+			return err
+		}
+	}
 	if claude.IsSonnet55(model) {
 		if err := validateSonnet55Thinking(body); err != nil {
 			return err
@@ -596,6 +601,33 @@ func validateClaudeModelRequest(body []byte, model string) error {
 	switch gjson.GetBytes(body, "tool_choice.type").String() {
 	case "any", "tool", "function", "custom", "namespace":
 		return fmt.Errorf("%s does not support forced tool_choice; use auto or none", model)
+	}
+	return nil
+}
+
+func validateClaude56Request(body []byte, model string) error {
+	thinking := gjson.GetBytes(body, "thinking")
+	if value := thinking.Get("type").String(); value != "" && value != "adaptive" {
+		return fmt.Errorf("%s requires adaptive thinking; omit thinking or use thinking.type=adaptive", model)
+	}
+	if thinking.Get("budget_tokens").Exists() {
+		return fmt.Errorf("%s does not support thinking budgets; use output_config.effort", model)
+	}
+	if effort := gjson.GetBytes(body, "output_config.effort"); effort.Exists() {
+		switch effort.String() {
+		case "low", "medium", "high", "xhigh", "max":
+		default:
+			return fmt.Errorf("%s requires low, medium, high, xhigh or max effort", model)
+		}
+	}
+	for _, field := range []string{"temperature", "top_p", "top_k"} {
+		if gjson.GetBytes(body, field).Exists() {
+			return fmt.Errorf("%s does not support %s; omit sampling parameters", model, field)
+		}
+	}
+	messages := gjson.GetBytes(body, "messages").Array()
+	if len(messages) > 0 && messages[len(messages)-1].Get("role").String() == "assistant" {
+		return fmt.Errorf("%s does not support assistant prefill; end the conversation with a user turn", model)
 	}
 	return nil
 }
@@ -708,6 +740,9 @@ func validateSonnet55Thinking(body []byte) error {
 //   - 当 thinking.type 是 "enabled"/"adaptive"：仅移除缺失/无效 signature 的 thinking 块（避免 400）
 //     (blocks with missing/empty/dummy signatures that would cause 400 errors)
 func FilterThinkingBlocks(body []byte, mappedModel string) []byte {
+	if claude.IsClaude56(mappedModel) {
+		return body
+	}
 	if !ShouldPreFilterThinkingBlocks(mappedModel) {
 		return body
 	}
@@ -734,6 +769,10 @@ func FilterThinkingBlocks(body []byte, mappedModel string) []byte {
 // 因为这类上游的契约就是「thinking block 原样回传」（或我们不了解），
 // retry 任何变形都不会修好 400，反而破坏契约。详见 thinking_protocol.go。
 func FilterThinkingBlocksForRetry(body []byte, mappedModel string) []byte {
+	// Bound thinking must be replayed unchanged, including empty signed blocks.
+	if claude.IsClaude56(mappedModel) {
+		return body
+	}
 	// 仅 anthropic-strict 走整流；passback-required 与 unknown 都返回原 body。
 	if !ShouldApplyRetryFilters(mappedModel) {
 		return body
@@ -1266,6 +1305,9 @@ func anthropicMessageContentHasBody(content gjson.Result) bool {
 // mappedModel 同 FilterThinkingBlocksForRetry：仅 anthropic-strict 执行变形；
 // passback-required 与 unknown 都返回原 body，避免在不熟悉的上游上盲目变形。
 func FilterSignatureSensitiveBlocksForRetry(body []byte, mappedModel string) []byte {
+	if claude.IsClaude56(mappedModel) {
+		return body
+	}
 	if !ShouldApplyRetryFilters(mappedModel) {
 		return body
 	}

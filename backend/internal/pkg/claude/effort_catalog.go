@@ -60,10 +60,16 @@ func IsHaiku55(model string) bool {
 	return normalizeEffortModelID(model) == "claude-haiku-5-5"
 }
 
+// IsClaude56 identifies the Opus and Sonnet 5.6 versions without matching future versions.
+func IsClaude56(model string) bool {
+	id := normalizeEffortModelID(model)
+	return id == "claude-opus-5-6" || id == "claude-sonnet-5-6"
+}
+
 // HasAdaptiveThinkingDefault identifies models whose signed thinking must be
 // preserved even when the request omits its thinking configuration.
 func HasAdaptiveThinkingDefault(model string) bool {
-	return IsOpus55(model) || IsSonnet55(model) || IsHaiku55(model)
+	return IsOpus55(model) || IsSonnet55(model) || IsHaiku55(model) || IsClaude56(model)
 }
 
 func normalizeEffortModelID(model string) string {

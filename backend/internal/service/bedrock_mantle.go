@@ -46,7 +46,7 @@ func (s *GatewayService) buildUpstreamRequestBedrockMantle(ctx context.Context, 
 	if err != nil {
 		return nil, nil, err
 	}
-	body, err = prepareBedrockMantleRequestBody(body, modelID, betaTokens)
+	body, err = PrepareBedrockRequestBodyWithTokens(body, modelID, betaTokens, false)
 	if err != nil {
 		return nil, nil, fmt.Errorf("prepare bedrock mantle request body: %w", err)
 	}

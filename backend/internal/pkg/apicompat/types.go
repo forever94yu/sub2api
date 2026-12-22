@@ -40,7 +40,8 @@ type AnthropicRequest struct {
 
 // AnthropicOutputConfig controls output generation parameters.
 type AnthropicOutputConfig struct {
-	Effort string `json:"effort,omitempty"` // "low" | "medium" | "high" | "max"
+	Effort string          `json:"effort,omitempty"` // "low" | "medium" | "high" | "max"
+	Format json.RawMessage `json:"format,omitempty"`
 }
 
 // AnthropicThinking configures extended thinking in the Anthropic API.
@@ -116,6 +117,7 @@ type AnthropicImageSource struct {
 
 // AnthropicTool describes a tool available to the model.
 type AnthropicTool struct {
+	Strict       *bool                  `json:"strict,omitempty"`
 	Type         string                 `json:"type,omitempty"` // e.g. "web_search_20250305" for server tools
 	Name         string                 `json:"name"`
 	Description  string                 `json:"description,omitempty"`
@@ -717,14 +719,15 @@ type ChatStreamOptions struct {
 
 // ChatMessage is a single message in the Chat Completions conversation.
 type ChatMessage struct {
-	Role             string          `json:"role"` // "system" | "user" | "assistant" | "tool" | "function"
-	Content          json.RawMessage `json:"content,omitempty"`
-	Refusal          string          `json:"refusal,omitempty"`
-	ReasoningContent string          `json:"reasoning_content,omitempty"`
-	Reasoning        string          `json:"reasoning,omitempty"`
-	Name             string          `json:"name,omitempty"`
-	ToolCalls        []ChatToolCall  `json:"tool_calls,omitempty"`
-	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ProviderSpecificFields *ChatProviderSpecificFields `json:"provider_specific_fields,omitempty"`
+	Role                   string                      `json:"role"` // "system" | "user" | "assistant" | "tool" | "function"
+	Content                json.RawMessage             `json:"content,omitempty"`
+	Refusal                string                      `json:"refusal,omitempty"`
+	ReasoningContent       string                      `json:"reasoning_content,omitempty"`
+	Reasoning              string                      `json:"reasoning,omitempty"`
+	Name                   string                      `json:"name,omitempty"`
+	ToolCalls              []ChatToolCall              `json:"tool_calls,omitempty"`
+	ToolCallID             string                      `json:"tool_call_id,omitempty"`
 
 	// Legacy function calling
 	FunctionCall *ChatFunctionCall `json:"function_call,omitempty"`
@@ -879,12 +882,13 @@ type ChatChunkChoice struct {
 
 // ChatDelta carries incremental content in a streaming chunk.
 type ChatDelta struct {
-	Role             string         `json:"role,omitempty"`
-	Content          *string        `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
-	Refusal          *string        `json:"refusal,omitempty"`
-	ReasoningContent *string        `json:"reasoning_content,omitempty"`
-	Reasoning        *string        `json:"reasoning,omitempty"`
-	ToolCalls        []ChatToolCall `json:"tool_calls,omitempty"`
+	ProviderSpecificFields *ChatProviderSpecificFields `json:"provider_specific_fields,omitempty"`
+	Role                   string                      `json:"role,omitempty"`
+	Content                *string                     `json:"content,omitempty"` // pointer: omit when not present, null vs "" matters
+	Refusal                *string                     `json:"refusal,omitempty"`
+	ReasoningContent       *string                     `json:"reasoning_content,omitempty"`
+	Reasoning              *string                     `json:"reasoning,omitempty"`
+	ToolCalls              []ChatToolCall              `json:"tool_calls,omitempty"`
 }
 
 func (m ChatMessage) reasoningText() string {

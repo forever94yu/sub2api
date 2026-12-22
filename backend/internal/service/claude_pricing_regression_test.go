@@ -120,7 +120,7 @@ func TestClaudePricingRegressionDoesNotBorrowAnotherVersion(t *testing.T) {
 			}
 		})
 	}
-	for _, model := range []string{"claude-unknown-model", "claude-opus-50", "claude-opus-5-6", "claude-sonnet-4-99", "not-a-claude-opus-5"} {
+	for _, model := range []string{"claude-unknown-model", "claude-opus-50", "claude-opus-5-7", "claude-sonnet-4-99", "not-a-claude-opus-5"} {
 		pricing, err := svc.GetModelPricing(model)
 		require.ErrorIs(t, err, ErrModelPricingUnavailable, model)
 		require.Nil(t, pricing, model)

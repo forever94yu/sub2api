@@ -27,7 +27,7 @@ func TestClaudeSonnet55PricingAliasesAndVersionIsolation(t *testing.T) {
 			require.InDelta(t, 0.1e-6, pricing.CacheReadPricePerToken, 1e-18, model)
 			require.True(t, svc.HasIdentifiedTokenPricing(model), model)
 		}
-		for _, model := range []string{"claude-sonnet-5-6", "claude-sonnet-55", "claude-sonnet-5-50", "claude-sonnet-5-5-preview"} {
+		for _, model := range []string{"claude-sonnet-5-7", "claude-sonnet-55", "claude-sonnet-5-50", "claude-sonnet-5-5-preview"} {
 			pricing, err := svc.GetModelPricing(model)
 			require.ErrorIs(t, err, ErrModelPricingUnavailable, model)
 			require.Nil(t, pricing, model)

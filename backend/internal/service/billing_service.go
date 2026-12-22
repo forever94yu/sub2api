@@ -267,8 +267,18 @@ func (s *BillingService) initFallbackPricing() {
 			SupportsCacheBreakdown:     true,
 		}
 	}
-	// Preserve existing models' float conversions for retry fingerprints. The new
-	// model uses literal per-token prices so its decimal source has no conversion loss.
+	// Preserve existing models' float conversions for retry fingerprints. New
+	// models use literal per-token prices to avoid decimal conversion loss.
+	s.fallbackPrices["claude-opus-5-6"] = &ModelPricing{
+		InputPricePerToken: 4e-6, OutputPricePerToken: 20e-6,
+		CacheCreationPricePerToken: 5e-6, CacheReadPricePerToken: 0.2e-6,
+		CacheCreation5mPrice: 5e-6, CacheCreation1hPrice: 8e-6, SupportsCacheBreakdown: true,
+	}
+	s.fallbackPrices["claude-sonnet-5-6"] = &ModelPricing{
+		InputPricePerToken: 2e-6, OutputPricePerToken: 10e-6,
+		CacheCreationPricePerToken: 2.5e-6, CacheReadPricePerToken: 0.1e-6,
+		CacheCreation5mPrice: 2.5e-6, CacheCreation1hPrice: 4e-6, SupportsCacheBreakdown: true,
+	}
 	s.fallbackPrices["claude-haiku-5-5"] = &ModelPricing{
 		InputPricePerToken:          0.1e-6,
 		OutputPricePerToken:         0.5e-6,
@@ -1254,18 +1264,21 @@ func claudeTokenPricingModifiers(model, serviceTier, inferenceGeo string) (strin
 	// configured channel price can express their regional premiums.
 	lower := strings.ToLower(model)
 	if strings.Contains(lower, "anthropic.") || strings.Contains(lower, "/publishers/anthropic/") || strings.Contains(lower, "@") {
+		if canonical == "claude-opus-5-6" && !strings.Contains(lower, "anthropic.") && normalizeBillingServiceTier(serviceTier) == "fast" {
+			return "", 2
+		}
 		return "", 1
 	}
 	multiplier := 1.0
 	if normalizeBillingServiceTier(serviceTier) == "fast" {
 		switch canonical {
-		case "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5":
+		case "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6":
 			multiplier = 2
 		}
 	}
 	if strings.EqualFold(strings.TrimSpace(inferenceGeo), "us") {
 		switch canonical {
-		case "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5",
+		case "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6",
 			"claude-fable-5", "claude-fable-5-1", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5":
 			multiplier *= 1.1
 		}

@@ -192,6 +192,9 @@ func chatUserToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
 // first, then each tool_call becomes a function_call item. If the content is
 // empty/nil and there are tool_calls, only function_call items are emitted.
 func chatAssistantToResponses(m ChatMessage) ([]ResponsesInputItem, error) {
+	if m.ProviderSpecificFields != nil && len(m.ProviderSpecificFields.AnthropicOutput) > 0 {
+		return replayAnthropicChatMessage(m)
+	}
 	var items []ResponsesInputItem
 	content := ""
 

@@ -138,7 +138,7 @@ func TestSonnet55BetweenToolsAllowsUnchangedMessageEffort(t *testing.T) {
 	} {
 		require.NoError(t, validateClaudeModelRequest([]byte(body), "claude-sonnet-5-5"))
 	}
-	for _, model := range []string{"claude-sonnet-5", "claude-sonnet-5-50", "claude-sonnet-5-6", "gpt-6"} {
+	for _, model := range []string{"claude-sonnet-5", "claude-sonnet-5-50", "claude-sonnet-5-7", "gpt-6"} {
 		require.NoError(t, validateClaudeModelRequest([]byte(`{"thinking":{"type":"disabled"},"tool_choice":{"type":"any"}}`), model))
 	}
 }
